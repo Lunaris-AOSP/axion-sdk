@@ -31,6 +31,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.ArraySet
 import android.view.View
 import android.view.ViewGroup
@@ -79,17 +81,13 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     private val excludedSourceBranches = ArrayList<View>()
     private val sourceContentViews = ArraySet<View>()
     private var sourceDrawStopBranch: View? = null
+    @Volatile private var handler: Handler? = null
     private var settingsInteractor = AxBackdropBlurInteractor(view.context)
     private var settingsSubscription: AxBackdropBlurSettingsSubscription? = null
     private var observingPreDraw = false
     private var observingDraw = false
     private val windowManager = view.context.getSystemService(WindowManager::class.java)
-    private var observingCrossWindowBlur = false
-    private val crossWindowBlurListener = Consumer<Boolean> {
-        if (observingCrossWindowBlur) {
-            clearCrossWindowBlur()
-        }
-    }
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var windowVisibilityObserver: ViewTreeObserver? = null
     private val windowVisibilityListener = ViewTreeObserver.OnWindowVisibilityChangeListener {
         if (enabled && onInvalidationListener != null) clear()
@@ -101,7 +99,19 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     private var useSettingsBlurRadius = true
     private val customization = AxBlurCustomization.getInstance(view.context)
     private var customizationState = customization.state
-    private val customizationListener = Runnable { applyCustomization() }
+    private val applyCustomizationRunnable = Runnable {
+        val ownerHandler = handler ?: return@Runnable
+        if (Looper.myLooper() == ownerHandler.looper && observingCustomization) applyCustomization()
+    }
+    private val customizationListener = Runnable {
+        val ownerHandler = handler ?: return@Runnable
+        if (Looper.myLooper() == ownerHandler.looper) {
+            applyCustomizationRunnable.run()
+        } else {
+            ownerHandler.removeCallbacks(applyCustomizationRunnable)
+            ownerHandler.post(applyCustomizationRunnable)
+        }
+    }
     private var observingCustomization = false
     private var onCustomizationChanged: Runnable? = null
     private var requestedBlurRadiusPx = 0f
@@ -452,6 +462,7 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     }
 
     fun onAttachedToWindow() {
+        handler = view.handler
         attached = true
         val root = view.rootView
         windowSourceRoot?.let { AxWindowBlurSource.removeListener(it, windowSourceListener) }
@@ -469,11 +480,9 @@ class AxViewBackdropBlur @JvmOverloads constructor(
         windowSourceRoot?.let { AxWindowBlurSource.removeListener(it, windowSourceListener) }
         windowSourceRoot = null
         windowSourceView = null
-        stopSettingsObserver()
-        if (observingCustomization) {
-            customization.removeListener(customizationListener)
-            observingCustomization = false
-        }
+        updateSettingsObserver()
+        settingsSubscription = null
+        handler = null
         sourceView = null
         excludedSourceViews.clear()
         clear()
@@ -1372,16 +1381,19 @@ class AxViewBackdropBlur @JvmOverloads constructor(
             windowVisibilityObserver = observer
             observer?.addOnWindowVisibilityChangeListener(windowVisibilityListener)
         }
-        val shouldObserve = active && crossWindowBlurEnabled && windowManager != null
-        if (shouldObserve == observingCrossWindowBlur) return
-        observingCrossWindowBlur = shouldObserve
-        if (shouldObserve) {
-            windowManager?.addCrossWindowBlurEnabledListener(
-                view.context.mainExecutor,
-                crossWindowBlurListener,
-            )
+        val ownerHandler = handler
+        if (active && crossWindowBlurEnabled && ownerHandler != null && windowManager != null) {
+            if (crossWindowBlurListener != null) return
+            val listener = object : Consumer<Boolean> {
+                override fun accept(enabled: Boolean) {
+                    if (crossWindowBlurListener === this) clearCrossWindowBlur()
+                }
+            }
+            crossWindowBlurListener = listener
+            windowManager.addCrossWindowBlurEnabledListener(ownerHandler::post, listener)
         } else {
-            windowManager?.removeCrossWindowBlurEnabledListener(crossWindowBlurListener)
+            crossWindowBlurListener?.let { windowManager?.removeCrossWindowBlurEnabledListener(it) }
+            crossWindowBlurListener = null
         }
     }
 
@@ -1546,13 +1558,14 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     }
 
     private fun updateSettingsObserver() {
-        val shouldObserveCustomization = applyGlobalCustomization && attached
+        val shouldObserveCustomization = applyGlobalCustomization && attached && handler != null
         if (shouldObserveCustomization != observingCustomization) {
             observingCustomization = shouldObserveCustomization
             if (shouldObserveCustomization) {
                 customization.addListener(customizationListener)
             } else {
                 customization.removeListener(customizationListener)
+                handler?.removeCallbacks(applyCustomizationRunnable)
             }
         }
         if (observeSettings && attached && enabled && useSettingsBlurRadius) {
@@ -1569,9 +1582,11 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     }
 
     private fun startSettingsObserver() {
-        val observer = settingsSubscription ?: settingsInteractor.createSubscription(observeCustomization = false) {
-            applyBlurSettings()
-        }.also {
+        val ownerHandler = handler ?: return
+        val observer = settingsSubscription ?: settingsInteractor.createSubscription(
+            observeCustomization = false,
+            handler = ownerHandler,
+        ) { applyBlurSettings() }.also {
             settingsSubscription = it
         }
         observer.start()

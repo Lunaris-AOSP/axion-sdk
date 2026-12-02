@@ -17,6 +17,8 @@
 package com.android.axion.blur
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Box
@@ -584,7 +586,9 @@ private class AxBackdropBlurNode(
         val context = currentValueOf(LocalContext)
         val interactor = AxBackdropBlurInteractor(context)
         updateSettings(interactor)
-        settingsObserver = interactor.createSubscription {
+        val handler = currentValueOf(LocalView).handler
+            ?: Handler(Looper.myLooper() ?: Looper.getMainLooper())
+        settingsObserver = interactor.createSubscription(handler = handler) {
             if (updateSettings(interactor)) invalidateDraw()
         }.also { it.start() }
         updatePreDrawObserver()

@@ -26,9 +26,9 @@ import com.android.axion.blur.model.AxBackdropBlurSettingsSubscription
 class AxBlurSettings @JvmOverloads constructor(
     context: Context,
     settingsSpec: AxBackdropBlurSettingsSpec = AxBackdropBlurSettingsSpec.system(),
-    handler: Handler = Handler(Looper.getMainLooper()),
+    private val handler: Handler = Handler(Looper.getMainLooper()),
 ) {
-    private val interactor = AxBackdropBlurInteractor(context, settingsSpec, handler)
+    private val interactor = AxBackdropBlurInteractor(context, settingsSpec)
     private var subscription: AxBackdropBlurSettingsSubscription? = null
 
     val enabled: Boolean
@@ -39,7 +39,7 @@ class AxBlurSettings @JvmOverloads constructor(
 
     fun start(onSettingsChanged: Runnable) {
         stop()
-        subscription = interactor.createSubscription {
+        subscription = interactor.createSubscription(handler = handler) {
             onSettingsChanged.run()
         }.also {
             it.start()

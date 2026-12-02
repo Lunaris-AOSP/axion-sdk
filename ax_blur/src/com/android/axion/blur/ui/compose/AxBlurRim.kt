@@ -16,6 +16,8 @@
 
 package com.android.axion.blur
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -34,6 +36,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
@@ -86,10 +89,7 @@ private class AxBlurRimNode(
     private val painter by lazy { AxBlurRimPainter() }
     private var customization: AxBlurCustomization? = null
     private var settings: AxBlurCustomization.State? = null
-    private val settingsListener = Runnable {
-        settings = customization?.state
-        if (isAttached) invalidateDraw()
-    }
+    private var settingsListener: Runnable? = null
     private val radii = FloatArray(8)
     private var cachedShape: Shape? = null
     private var cachedSize = Size.Unspecified
@@ -115,13 +115,33 @@ private class AxBlurRimNode(
 
     private fun startSettingsObserver() {
         if (!inheritSettings) return
-        customization = AxBlurCustomization.getInstance(currentValueOf(LocalContext))
-        settings = customization?.state
-        customization?.addListener(settingsListener)
+        val source = AxBlurCustomization.getInstance(currentValueOf(LocalContext))
+        val handler = currentValueOf(LocalView).handler
+            ?: Handler(Looper.myLooper() ?: Looper.getMainLooper())
+        val listener = object : Runnable {
+            override fun run() {
+                if (Looper.myLooper() == handler.looper) {
+                    updateSettings()
+                } else {
+                    handler.post { updateSettings() }
+                }
+            }
+
+            private fun updateSettings() {
+                if (settingsListener !== this || !isAttached) return
+                settings = source.state
+                invalidateDraw()
+            }
+        }
+        customization = source
+        settings = source.state
+        settingsListener = listener
+        source.addListener(listener)
     }
 
     private fun stopSettingsObserver() {
-        customization?.removeListener(settingsListener)
+        settingsListener?.let { customization?.removeListener(it) }
+        settingsListener = null
         customization = null
         settings = null
     }

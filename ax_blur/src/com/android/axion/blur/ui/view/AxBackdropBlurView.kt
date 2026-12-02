@@ -33,6 +33,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import com.android.axion.blur.domain.interactor.AxBackdropBlurInteractor
+import com.android.axion.blur.model.AxBackdropBlurSettingsSubscription
 import com.android.axion.blur.ui.view.AxViewBackdropBlur
 import com.android.axion.blur.ui.view.AxBlurRimPainter
 import com.android.internal.graphics.drawable.AxBlurCustomization
@@ -127,9 +128,7 @@ class AxBackdropBlurRenderer @JvmOverloads constructor(
     private var storedBackdropTintColor = AndroidColor.TRANSPARENT
     private var storedFallbackColor = AndroidColor.TRANSPARENT
     private val blurInteractor = AxBackdropBlurInteractor(view.context)
-    private val settingsObserver = blurInteractor.createSubscription {
-        applySystemBlurSettings()
-    }
+    private var settingsObserver: AxBackdropBlurSettingsSubscription? = null
     private val sourceRecordedListener = Runnable {
         sourceBlurDirty = true
         view.postInvalidateOnAnimation()
@@ -218,7 +217,12 @@ class AxBackdropBlurRenderer @JvmOverloads constructor(
 
     fun onAttachedToWindow() {
         nativeBackdropBlur.onAttachedToWindow()
-        settingsObserver.start()
+        val handler = view.handler
+        if (handler != null && settingsObserver == null) {
+            settingsObserver = blurInteractor.createSubscription(handler = handler) {
+                applySystemBlurSettings()
+            }.also { it.start() }
+        }
         applySystemBlurSettings()
         resolveSource()
         updateSourceObserver()
@@ -226,7 +230,8 @@ class AxBackdropBlurRenderer @JvmOverloads constructor(
     }
 
     fun onDetachedFromWindow() {
-        settingsObserver.stop()
+        settingsObserver?.stop()
+        settingsObserver = null
         removePreDrawObserver()
         removeSourceObserver()
         nativeBackdropBlur.onDetachedFromWindow()

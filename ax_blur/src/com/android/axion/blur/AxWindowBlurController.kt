@@ -33,6 +33,7 @@ import android.view.WindowManager
 import com.android.axion.blur.domain.interactor.AxBackdropBlurInteractor
 import com.android.axion.blur.model.AxBackdropBlurSettingsModel
 import com.android.axion.blur.model.AxBackdropBlurSettingsSpec
+import com.android.axion.blur.model.AxBackdropBlurSettingsSubscription
 import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import java.util.function.Consumer
@@ -47,19 +48,22 @@ class AxWindowBlurController @JvmOverloads constructor(
     settingsSpec: AxBackdropBlurSettingsSpec = AxBackdropBlurSettingsSpec.system(),
 ) {
     private val context = context ?: window.context
-    private val blurInteractor = AxBackdropBlurInteractor(
-        this.context, settingsSpec,
-    )
-    private val settingsObserver = blurInteractor.createSubscription {
-        apply()
-    }
+    private val blurInteractor = AxBackdropBlurInteractor(this.context, settingsSpec)
+    private var settingsObserver: AxBackdropBlurSettingsSubscription? = null
     private val surfaces = LinkedHashMap<View, SurfaceBlurState>()
     private val pendingPreDrawListeners = ArrayList<PendingPreDraw>()
     private var started = false
     private var rim = AxBlurRim.None
     private val windowManager = this.context.getSystemService(WindowManager::class.java)
-    private val crossWindowBlurListener = Consumer<Boolean> {
-        if (started) apply()
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
+    private val attachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {
+            if (started) start()
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            if (started) clearBlur()
+        }
     }
     private var observingSurfaceChanges = false
     private val surfaceChangeListener = ViewTreeObserver.OnPreDrawListener {
@@ -68,10 +72,25 @@ class AxWindowBlurController @JvmOverloads constructor(
     }
 
     fun start() {
+        val decor = window.decorView
         if (!started) {
             started = true
-            settingsObserver.start()
-            windowManager?.addCrossWindowBlurEnabledListener(context.mainExecutor, crossWindowBlurListener)
+            decor.addOnAttachStateChangeListener(attachListener)
+        }
+        val handler = decor.handler
+        if (handler != null && settingsObserver == null) {
+            settingsObserver = blurInteractor.createSubscription(handler = handler) {
+                apply()
+            }.also { it.start() }
+            windowManager?.let { manager ->
+                val listener = object : Consumer<Boolean> {
+                    override fun accept(enabled: Boolean) {
+                        if (crossWindowBlurListener === this) apply()
+                    }
+                }
+                crossWindowBlurListener = listener
+                manager.addCrossWindowBlurEnabledListener(handler::post, listener)
+            }
         }
         apply()
     }
@@ -79,9 +98,16 @@ class AxWindowBlurController @JvmOverloads constructor(
     fun stop() {
         if (started) {
             started = false
-            settingsObserver.stop()
-            windowManager?.removeCrossWindowBlurEnabledListener(crossWindowBlurListener)
+            window.peekDecorView()?.removeOnAttachStateChangeListener(attachListener)
         }
+        clearBlur()
+    }
+
+    private fun clearBlur() {
+        settingsObserver?.stop()
+        settingsObserver = null
+        crossWindowBlurListener?.let { windowManager?.removeCrossWindowBlurEnabledListener(it) }
+        crossWindowBlurListener = null
         updateSurfaceChangeObserver(false)
         clearPendingPreDrawListeners()
         clearWindowBlur()

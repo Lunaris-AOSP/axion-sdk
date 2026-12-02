@@ -17,7 +17,6 @@ package com.android.axion.blur.domain.interactor
 
 import android.content.Context
 import android.os.Handler
-import android.os.Looper
 import com.android.axion.blur.data.repository.AxBackdropBlurSettingsRepository
 import com.android.axion.blur.model.AxBackdropBlurSettingsModel
 import com.android.axion.blur.model.AxBackdropBlurSettingsSpec
@@ -27,10 +26,9 @@ import com.android.internal.graphics.drawable.AxBlurCustomization
 internal class AxBackdropBlurInteractor(
     context: Context,
     private val spec: AxBackdropBlurSettingsSpec = AxBackdropBlurSettingsSpec.system(),
-    handler: Handler = Handler(Looper.getMainLooper()),
 ) {
     private val appContext = context.applicationContext ?: context
-    private val repository = AxBackdropBlurSettingsRepository(appContext, handler)
+    private val repository = AxBackdropBlurSettingsRepository(appContext)
     private val customization = AxBlurCustomization.getInstance(appContext)
 
     fun settings(): AxBackdropBlurSettingsModel {
@@ -55,9 +53,12 @@ internal class AxBackdropBlurInteractor(
 
     fun createSubscription(
         observeCustomization: Boolean = true,
+        handler: Handler? = null,
         onSettingsChanged: () -> Unit,
     ): AxBackdropBlurSettingsSubscription {
-        return repository.createSubscription(spec, observeCustomization, onSettingsChanged)
+        val observerRepository = if (handler == null) repository
+            else AxBackdropBlurSettingsRepository(appContext, handler)
+        return observerRepository.createSubscription(spec, observeCustomization, onSettingsChanged)
     }
 
     private fun Float.sanitize(maxRadius: Float): Float {
