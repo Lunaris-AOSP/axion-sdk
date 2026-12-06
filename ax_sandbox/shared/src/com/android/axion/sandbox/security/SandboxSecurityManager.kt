@@ -142,6 +142,14 @@ class SandboxSecurityManager(private val context: Context) {
         Settings.Secure.putInt(context.contentResolver, KEY_PREFER_BIOMETRIC, if (preferred) 1 else 0)
     }
     
+    fun isSandboxAppLockEnabled(): Boolean {
+        return Settings.Secure.getInt(context.contentResolver, KEY_SANDBOX_APP_LOCK, 0) == 1
+    }
+
+    fun setSandboxAppLockEnabled(enabled: Boolean) {
+        Settings.Secure.putInt(context.contentResolver, KEY_SANDBOX_APP_LOCK, if (enabled) 1 else 0)
+    }
+
     fun getPrivateSectionBehavior(): PrivateSectionBehavior {
         val behavior = Settings.Secure.getString(context.contentResolver, KEY_PRIVATE_SECTION_BEHAVIOR)
             ?: return PrivateSectionBehavior.ON_LEAVE
@@ -327,6 +335,7 @@ class SandboxSecurityManager(private val context: Context) {
         private const val KEY_LAST_UNLOCK_TIME = "sandbox_last_unlock_time"
         private const val KEY_BIOMETRIC_ENABLED = "sandbox_biometric_enabled"
         private const val KEY_PREFER_BIOMETRIC = "sandbox_prefer_biometric"
+        private const val KEY_SANDBOX_APP_LOCK = "sandbox_app_lock_enabled"
         private const val KEY_SECURITY_QUESTION = "sandbox_security_question"
         private const val KEY_SECURITY_ANSWER = "sandbox_security_answer"
         private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
