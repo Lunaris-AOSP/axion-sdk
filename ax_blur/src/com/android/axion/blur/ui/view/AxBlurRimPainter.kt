@@ -108,19 +108,25 @@ internal class AxBlurRimPainter {
             }
             return
         }
+        val originX = if (clipPath == null) left else 0f
+        val originY = if (clipPath == null) top else 0f
+        val localLeft = left - originX
+        val localTop = top - originY
+        val localRight = right - originX
+        val localBottom = bottom - originY
         if (
             cachedStyle != style ||
                 cachedDensity != density ||
-                rect.left != left ||
-                rect.top != top ||
-                rect.right != right ||
-                rect.bottom != bottom ||
+                rect.left != localLeft ||
+                rect.top != localTop ||
+                rect.right != localRight ||
+                rect.bottom != localBottom ||
                 cachedRadius != radius ||
                 !sameRadii(radii) ||
                 cachedPath !== clipPath ||
                 cachedPathGeneration != (clipPath?.generationId ?: -1)
         ) {
-            rect.set(left, top, right, bottom)
+            rect.set(localLeft, localTop, localRight, localBottom)
             outline.rewind()
             when {
                 clipPath != null -> outline.set(clipPath)
@@ -128,7 +134,7 @@ internal class AxBlurRimPainter {
                 radius > 0f -> outline.addRoundRect(rect, radius, radius, Path.Direction.CW)
                 else -> outline.addRect(rect, Path.Direction.CW)
             }
-            meshes = buildMeshes(style, density)
+            meshes = buildMeshes(style, density, clipPath != null)
             cachedStyle = style
             cachedDensity = density
             cachedRadius = radius
@@ -139,6 +145,7 @@ internal class AxBlurRimPainter {
         if (meshes.isEmpty()) return
         val save = canvas.save()
         try {
+            if (originX != 0f || originY != 0f) canvas.translate(originX, originY)
             canvas.clipRect(rect)
             canvas.clipPath(outline)
             for (mesh in meshes) {
@@ -250,14 +257,14 @@ internal class AxBlurRimPainter {
         return radii != null && (0 until 8).all { cached[it] == radii[it] }
     }
 
-    private fun buildMeshes(style: AxBlurRim, density: Float): List<Mesh> {
+    private fun buildMeshes(style: AxBlurRim, density: Float, arbitraryOutline: Boolean): List<Mesh> {
         val result = ArrayList<Mesh>()
         val measure = PathMeasure(outline, true)
         val position = FloatArray(2)
         val tangent = FloatArray(2)
         val maxDepth = min(rect.width(), rect.height()) * 0.45f
         val filledRegion =
-            Region().apply {
+            if (!arbitraryOutline) null else Region().apply {
                 setPath(
                     outline,
                     Region(
@@ -282,7 +289,7 @@ internal class AxBlurRimPainter {
                 normals[i * 2 + 1] = tangent[0]
             }
             var inwardVotes = 0
-            for (i in 0 until count) {
+            if (filledRegion != null) for (i in 0 until count) {
                 val x = points[i * 2]
                 val y = points[i * 2 + 1]
                 val nx = normals[i * 2]
