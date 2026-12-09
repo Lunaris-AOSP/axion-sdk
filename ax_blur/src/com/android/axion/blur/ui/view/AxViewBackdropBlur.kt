@@ -1345,7 +1345,7 @@ class AxViewBackdropBlur @JvmOverloads constructor(
                 val sourceContentChanged = sourceContentViews.contains(target)
                 val isSource = target === resolvedSourceView()
                 val affectsSource = target === view || isSource || sourceContentChanged
-                val trackSourceDirty = isSource || sourceContentChanged
+                val trackSourceDirty = (isSource && !isHostAncestor(target)) || sourceContentChanged
                 val stateChanged = entry.value.update(
                     target,
                     transformMatrix,
