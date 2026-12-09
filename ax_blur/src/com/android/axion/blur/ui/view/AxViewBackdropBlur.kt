@@ -66,6 +66,7 @@ class AxViewBackdropBlur @JvmOverloads constructor(
     private var applyGlobalRim = true
     private var drawRimWithBlur = true
     private var backdropDrawn = false
+    private var lastCrossWindowAlpha = 0
     private val targetRect = Rect()
     private val targetRectF = RectF()
     private val transformMatrix = Matrix()
@@ -677,9 +678,7 @@ class AxViewBackdropBlur @JvmOverloads constructor(
             key, clipPath, applyViewAlpha, targetAlphaSource,
         )
         val resolvedRim = getResolvedRim()
-        backdropDrawn = drawn && resolvedCrossWindowAlpha(
-                DrawableAlphaState(alpha.coerceIn(0, 255), applyViewAlpha, targetAlphaSource),
-            ) > 0
+        backdropDrawn = drawn && lastCrossWindowAlpha > 0
         if (backdropDrawn && drawRimWithBlur && resolvedRim.enabled) {
             val rimAlpha = if (targetAlphaSource == null) alpha.coerceIn(0, 255) else {
                 scaledDrawableAlpha(alpha.coerceIn(0, 255), targetLocalAlpha(targetAlphaSource) ?: 0f)
@@ -729,6 +728,7 @@ class AxViewBackdropBlur @JvmOverloads constructor(
             }
         }
         val crossWindowAlpha = resolvedCrossWindowAlpha(alphaState)
+        lastCrossWindowAlpha = crossWindowAlpha
         val tintAlpha = localDrawableAlpha(alphaState)
         if (crossWindowAlpha <= 0) {
             clearKey(key)
@@ -1308,8 +1308,11 @@ class AxViewBackdropBlur @JvmOverloads constructor(
 
     private fun trackView(target: View) {
         if (!shouldTrackFrames()) return
-        trackedStates.getOrPut(target) { ViewFrameState() }
-            .update(target, transformMatrix, targetRectF, targetRect, false)
+        if (!trackedStates.containsKey(target)) {
+            trackedStates[target] = ViewFrameState().also {
+                it.update(target, transformMatrix, targetRectF, targetRect, false)
+            }
+        }
         updatePreDrawObserver()
     }
 
