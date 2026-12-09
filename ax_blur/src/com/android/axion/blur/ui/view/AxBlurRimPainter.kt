@@ -46,8 +46,6 @@ internal class AxBlurRimPainter {
     private val paint = Paint().apply { color = Color.WHITE }
     private val layerPaint = Paint()
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var directionalShader: RuntimeShader? = null
-    private var shaderFailed = false
     private var cachedStyle: AxBlurRim? = null
     private var cachedDensity = 0f
     private var cachedRadii: FloatArray? = null
@@ -194,15 +192,7 @@ internal class AxBlurRimPainter {
         clampedAlpha: Int,
         colorFilter: ColorFilter?,
     ): Boolean {
-        if (shaderFailed) return false
-        val shader =
-            directionalShader
-                ?: try {
-                    RuntimeShader(DIRECTIONAL_GLASS_AGSL).also { directionalShader = it }
-                } catch (_: RuntimeException) {
-                    shaderFailed = true
-                    return false
-                }
+        val shader = directionalShader.get() ?: return false
         val tl = if (radii != null) (radii[0] + radii[1]) * 0.5f else radius
         val tr = if (radii != null) (radii[2] + radii[3]) * 0.5f else radius
         val br = if (radii != null) (radii[4] + radii[5]) * 0.5f else radius
@@ -537,6 +527,16 @@ internal class AxBlurRimPainter {
         private val GLOW_DEPTHS = floatArrayOf(0f, 0.08f, 0.2f, 0.4f, 0.65f, 1f)
         private val GLOW_ALPHAS = floatArrayOf(0f, 1f, 0.72f, 0.38f, 0.12f, 0f)
         private const val DIRECTIONAL_LIGHT_Z = -0.05f
+
+        private val directionalShader =
+            object : ThreadLocal<RuntimeShader?>() {
+                override fun initialValue(): RuntimeShader? =
+                    try {
+                        RuntimeShader(DIRECTIONAL_GLASS_AGSL)
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+            }
 
         private const val DIRECTIONAL_GLASS_AGSL =
             """
