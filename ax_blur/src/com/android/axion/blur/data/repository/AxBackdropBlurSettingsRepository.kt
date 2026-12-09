@@ -15,7 +15,10 @@
  */
 package com.android.axion.blur.data.repository
 
+import android.content.ContentResolver
 import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -27,13 +30,6 @@ import com.android.axion.blur.model.AxBackdropBlurSettingsSubscription
 import com.android.axion.kotlin.settings.SettingsFlow
 import com.android.axion.kotlin.settings.SettingsType
 import com.android.internal.graphics.drawable.AxBlurCustomization
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.android.asCoroutineDispatcher
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.launch
 
 internal class AxBackdropBlurSettingsRepository(
     context: Context,
@@ -85,55 +81,94 @@ internal class AxBackdropBlurSettingsRepository(
         observeCustomization: Boolean,
         onSettingsChanged: () -> Unit,
     ): AxBackdropBlurSettingsSubscription {
-        return SettingsFlowSubscription(
-            flows = flows(spec),
+        return SharedSettingsSubscription(
+            resolver = resolver,
+            uris = uris(spec),
             customization = if (observeCustomization) AxBlurCustomization.getInstance(appContext) else null,
             handler = handler,
             onSettingsChanged = onSettingsChanged,
         )
     }
 
-    private fun flows(spec: AxBackdropBlurSettingsSpec): List<Flow<Unit>> {
+    private fun uris(spec: AxBackdropBlurSettingsSpec): List<Uri> {
         return buildList {
-            add(globalSettings.observe(Settings.Global.DISABLE_WINDOW_BLURS, emitInitial = false))
-            spec.enabledKey?.let { add(enabledSettings(spec).observe(it, emitInitial = false)) }
-            add(secureSettings.observe(spec.radiusKey, emitInitial = false))
-        }
+            add(globalSettings.getUri(Settings.Global.DISABLE_WINDOW_BLURS))
+            spec.enabledKey?.let { add(enabledSettings(spec).getUri(it)) }
+            add(secureSettings.getUri(spec.radiusKey))
+        }.distinct()
     }
 
-    private class SettingsFlowSubscription(
-        private val flows: List<Flow<Unit>>,
+    private class SharedSettingsSubscription(
+        private val resolver: ContentResolver,
+        private val uris: List<Uri>,
         private val customization: AxBlurCustomization?,
         private val handler: Handler,
         private val onSettingsChanged: () -> Unit,
     ) : AxBackdropBlurSettingsSubscription {
-        private val scope = CoroutineScope(
-            SupervisorJob() + handler.asCoroutineDispatcher("AxBackdropBlurSettings"),
-        )
-        private var job: Job? = null
-        private val customizationCallback = Runnable {
-            if (job != null) onSettingsChanged()
+        private var started = false
+        private val callback = Runnable {
+            if (started) onSettingsChanged()
         }
-        private val customizationListener = Runnable {
-            handler.removeCallbacks(customizationCallback)
-            handler.post(customizationCallback)
+        private val listener = Runnable {
+            handler.removeCallbacks(callback)
+            handler.post(callback)
         }
 
         override fun start() {
-            if (job != null) return
-            customization?.addListener(customizationListener)
-            job = scope.launch {
-                merge(*flows.toTypedArray()).collect {
-                    onSettingsChanged()
+            if (started) return
+            started = true
+            customization?.addListener(listener)
+            uris.forEach { SharedSettingsObservers.add(resolver, it, listener) }
+        }
+
+        override fun stop() {
+            if (!started) return
+            started = false
+            customization?.removeListener(listener)
+            uris.forEach { SharedSettingsObservers.remove(resolver, it, listener) }
+            handler.removeCallbacks(callback)
+        }
+    }
+
+    private object SharedSettingsObservers {
+        private val entries = HashMap<Uri, Entry>()
+
+        private class Entry {
+            val listeners = LinkedHashSet<Runnable>()
+            val observer = object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    val snapshot = synchronized(SharedSettingsObservers) { listeners.toTypedArray() }
+                    snapshot.forEach { it.run() }
                 }
             }
         }
 
-        override fun stop() {
-            customization?.removeListener(customizationListener)
-            handler.removeCallbacks(customizationCallback)
-            job?.cancel()
-            job = null
+        fun add(resolver: ContentResolver, uri: Uri, listener: Runnable) {
+            synchronized(this) {
+                val existing = entries[uri]
+                if (existing != null) {
+                    existing.listeners.add(listener)
+                    return
+                }
+                val entry = Entry()
+                try {
+                    resolver.registerContentObserver(uri, false, entry.observer, UserHandle.myUserId())
+                } catch (_: SecurityException) {
+                    listener.run()
+                    return
+                }
+                entry.listeners.add(listener)
+                entries[uri] = entry
+            }
+        }
+
+        fun remove(resolver: ContentResolver, uri: Uri, listener: Runnable) {
+            synchronized(this) {
+                val entry = entries[uri] ?: return
+                if (!entry.listeners.remove(listener) || entry.listeners.isNotEmpty()) return
+                entries.remove(uri)
+                resolver.unregisterContentObserver(entry.observer)
+            }
         }
     }
 
