@@ -45,7 +45,7 @@ internal class AxBlurRimPainter {
     private val rect = RectF()
     private val paint = Paint().apply { color = Color.WHITE }
     private val layerPaint = Paint()
-    private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shaderPaint = Paint()
     private var cachedStyle: AxBlurRim? = null
     private var cachedDensity = 0f
     private var cachedRadii: FloatArray? = null
@@ -225,11 +225,23 @@ internal class AxBlurRimPainter {
         )
         shader.setFloatUniform("uDirectionalLightAngleRange", max(0.05f, style.lightAngleRange))
 
-        rect.set(left, top, right, bottom)
         shaderPaint.shader = shader
         shaderPaint.colorFilter = colorFilter
         shaderPaint.alpha = 255
-        canvas.drawRect(rect, shaderPaint)
+        val halfMin = min(right - left, bottom - top) * 0.5f
+        val edge = min(edgePx, halfMin)
+        val topBand = max(edge, min(max(tl, tr), halfMin))
+        val bottomBand = max(edge, min(max(bl, br), halfMin))
+        val innerTop = top + topBand
+        val innerBottom = bottom - bottomBand
+        if (innerTop >= innerBottom || left + edge >= right - edge) {
+            canvas.drawRect(left, top, right, bottom, shaderPaint)
+            return true
+        }
+        canvas.drawRect(left, top, right, innerTop, shaderPaint)
+        canvas.drawRect(left, innerBottom, right, bottom, shaderPaint)
+        canvas.drawRect(left, innerTop, left + edge, innerBottom, shaderPaint)
+        canvas.drawRect(right - edge, innerTop, right, innerBottom, shaderPaint)
         return true
     }
 
