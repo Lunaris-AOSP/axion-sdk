@@ -106,7 +106,7 @@ public final class WaterRippleView extends View {
         mAnimation = animation;
         mHighFrameRate = highFrameRate;
         mFullscreen = fullscreen;
-        mUnlockEffect = unlockEffect && fullscreen && animation == EFFECT_WATER;
+        mUnlockEffect = unlockEffect && animation == EFFECT_WATER;
         mDurationMs = Math.max(1, Math.round(durationMs * ValueAnimator.getDurationScale()));
         mStartNs = System.nanoTime();
         if (!ValueAnimator.areAnimatorsEnabled() || !isHardwareAccelerated()

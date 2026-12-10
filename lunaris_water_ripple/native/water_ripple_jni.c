@@ -62,7 +62,9 @@ Java_com_android_lunaris_waterripple_WaterRippleNative_create(
     UnlockEffect *effect = calloc(1, sizeof(*effect));
     if (effect == NULL) return 0;
     if (animation == 1) {
-        effect->water = unlock_ripple_create(width, height, x, y, high_frame_rate, fullscreen);
+        effect->water = !fullscreen && !unlock_effect
+                ? unlock_ripple_create_press(width, height, x, y, high_frame_rate)
+                : unlock_ripple_create(width, height, x, y, high_frame_rate, fullscreen);
         unlock_ripple_set_unlock_effect(effect->water, unlock_effect);
     } else if (animation == 2) {
         effect->watercolor = unlock_watercolor_create(width, height, x, y, high_frame_rate);

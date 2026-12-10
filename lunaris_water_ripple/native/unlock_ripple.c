@@ -8,7 +8,7 @@
 #include <stdlib.h>
 
 /* Padding keeps an impulse at a physical display edge inside the solver domain. */
-enum { LOCAL_PADDING = 6, EDGE_PADDING = 8, MAX_CELLS = 96, MESH_SUBDIVISIONS = 2 };
+enum { LOCAL_PADDING = 6, PRESS_PADDING = 9, EDGE_PADDING = 8, MAX_CELLS = 96, MESH_SUBDIVISIONS = 2 };
 _Static_assert((MAX_CELLS * MESH_SUBDIVISIONS + 1) * (MAX_CELLS * MESH_SUBDIVISIONS + 1)
         <= UINT16_MAX, "Water mesh must fit in 16-bit indices");
 
@@ -33,12 +33,13 @@ struct UnlockRipple {
     bool high_frame_rate;
     bool fullscreen;
     bool unlock_effect;
+    bool press;
 };
 
 /* A rounded impulse with a shallow trough produces a crest followed by smaller
  * ripples. Both modes pad the whole impulse, including at edges and corners. */
 static void inject_wave(UnlockRipple *ripple, float cell_x, float cell_y) {
-    const float radius = ripple->fullscreen ? 7.0f : 4.5f;
+    const float radius = ripple->fullscreen ? 7.0f : ripple->press ? 8.0f : 4.5f;
     for (int y = (int) floorf(cell_y - radius); y <= (int) ceilf(cell_y + radius); ++y) {
         for (int x = (int) floorf(cell_x - radius); x <= (int) ceilf(cell_x + radius); ++x) {
             const float dx = x - cell_x;
@@ -63,13 +64,14 @@ void unlock_ripple_destroy(UnlockRipple *ripple) {
     free(ripple);
 }
 
-UnlockRipple *unlock_ripple_create(int width, int height, float x, float y,
-        bool high_frame_rate, bool fullscreen) {
+static UnlockRipple *create_ripple(int width, int height, float x, float y,
+        bool high_frame_rate, bool fullscreen, bool press) {
     if (width <= 0 || height <= 0 || !isfinite(x) || !isfinite(y)) return NULL;
     UnlockRipple *ripple = calloc(1, sizeof(*ripple));
     if (ripple == NULL) return NULL;
     ripple->high_frame_rate = high_frame_rate;
     ripple->fullscreen = fullscreen;
+    ripple->press = press && !fullscreen;
     /* Square cells in display pixels, including tablets, rotations and folded displays.
      * Use an orthographic mesh without the stock S3 crop/shear so HAL coordinates map
      * exactly to the visible wave origin. */
@@ -78,7 +80,7 @@ UnlockRipple *unlock_ripple_create(int width, int height, float x, float y,
     ripple->rows = 2 * (int) fmaxf(8, (float) MAX_CELLS * height / longest / 2) + 1;
     ripple->mesh_columns = (ripple->columns - 1) * MESH_SUBDIVISIONS + 1;
     ripple->mesh_rows = (ripple->rows - 1) * MESH_SUBDIVISIONS + 1;
-    ripple->padding = fullscreen ? EDGE_PADDING : LOCAL_PADDING;
+    ripple->padding = fullscreen ? EDGE_PADDING : ripple->press ? PRESS_PADDING : LOCAL_PADDING;
     ripple->stride = ripple->columns + 2 * ripple->padding;
     ripple->detail_rows = ripple->rows + 2 * ripple->padding;
     const int count = ripple->mesh_columns * ripple->mesh_rows;
@@ -136,6 +138,16 @@ UnlockRipple *unlock_ripple_create(int width, int height, float x, float y,
 fail:
     unlock_ripple_destroy(ripple);
     return NULL;
+}
+
+UnlockRipple *unlock_ripple_create(int width, int height, float x, float y,
+        bool high_frame_rate, bool fullscreen) {
+    return create_ripple(width, height, x, y, high_frame_rate, fullscreen, false);
+}
+
+UnlockRipple *unlock_ripple_create_press(int width, int height, float x, float y,
+        bool high_frame_rate) {
+    return create_ripple(width, height, x, y, high_frame_rate, false, true);
 }
 
 void unlock_ripple_set_unlock_effect(UnlockRipple *ripple, bool enabled) {
