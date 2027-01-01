@@ -336,6 +336,10 @@ public final class AxSandboxService extends SystemService {
         mAppHideService.onHiddenNotificationRemoved(key);
     }
 
+    public boolean hasSandboxedPackages() {
+        return mIsolationService.hasSandboxedPackages();
+    }
+
     public boolean isPackageSandboxed(String packageName, int userId) {
         return mIsolationService.isPackageSandboxed(packageName, userId);
     }
@@ -382,6 +386,10 @@ public final class AxSandboxService extends SystemService {
 
     public String getSpoofedSetting(String callingPackage, String settingName, int userId) {
         return mSpoofService.getSpoofedSetting(callingPackage, settingName, userId);
+    }
+
+    public boolean hasAppListRules() {
+        return mAppListService.hasRules();
     }
 
     public boolean hasAppListRule(String packageName, int userId) {

@@ -21,13 +21,21 @@ import android.text.TextUtils;
 
 import com.android.internal.app.AppListRule;
 import com.android.internal.app.AppListTemplate;
+import com.android.server.wm.AxSandboxService;
 
 import java.util.List;
 import java.util.Set;
 
 public class AppListService {
+    private static final String GMS_PACKAGE_NAME = "com.google.android.gms";
+    private static final String GSF_PACKAGE_NAME = "com.google.android.gsf";
+
     private static final Set<String> PROTECTED_PACKAGES = Set.of(
             "android",
+            "android.media",
+            "android.uid.system",
+            "android.uid.shell",
+            "android.uid.systemui",
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller",
             "com.android.providers.downloads",
@@ -47,7 +55,7 @@ public class AppListService {
     }
 
     public static boolean isProtectedPackage(String packageName) {
-        return PROTECTED_PACKAGES.contains(packageName);
+        return packageName != null && PROTECTED_PACKAGES.contains(packageName);
     }
 
     private final AppListRepository mRepository;
@@ -67,12 +75,19 @@ public class AppListService {
 
     public boolean shouldHide(String callingPackage, int callingUserId, String targetPackage,
             boolean isTargetSystemApp) {
+        if (callingPackage == null || targetPackage == null) {
+            return false;
+        }
         final AppListRepository.ResolvedRule rule =
                 mRepository.getResolvedRule(callingPackage, callingUserId);
         if (rule == null
                 || callingPackage.equals(targetPackage)
                 || PROTECTED_PACKAGES.contains(targetPackage)
                 || PROTECTED_PACKAGES.contains(callingPackage)) {
+            return false;
+        }
+        if ((GMS_PACKAGE_NAME.equals(callingPackage) || GSF_PACKAGE_NAME.equals(callingPackage))
+                && AxSandboxService.SANDBOX_PACKAGE.equals(targetPackage)) {
             return false;
         }
         final boolean listed = rule.packages.contains(targetPackage);
@@ -91,7 +106,7 @@ public class AppListService {
     }
 
     public void setRule(AppListRule rule) {
-        if (TextUtils.isEmpty(rule.packageName) || rule.templates == null
+        if (rule == null || TextUtils.isEmpty(rule.packageName) || rule.templates == null
                 || rule.packages == null) {
             throw new IllegalArgumentException("Incomplete app list rule");
         }
@@ -110,7 +125,7 @@ public class AppListService {
     }
 
     public void setTemplate(AppListTemplate template) {
-        if (TextUtils.isEmpty(template.name) || template.packages == null) {
+        if (template == null || TextUtils.isEmpty(template.name) || template.packages == null) {
             throw new IllegalArgumentException("Incomplete app list template");
         }
         mRepository.setTemplate(template);
